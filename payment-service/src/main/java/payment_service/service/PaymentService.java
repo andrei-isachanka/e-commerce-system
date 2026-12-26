@@ -19,7 +19,10 @@ public class PaymentService {
     private final UserBalanceRepository userBalanceRepository;
     private final PaymentProducer paymentProducer;
 
-    public PaymentService (PaymentProducer paymentProducer, UserBalanceRepository userBalanceRepository){
+    public PaymentService(
+            PaymentProducer paymentProducer,
+            UserBalanceRepository userBalanceRepository
+    ) {
         this.paymentProducer = paymentProducer;
         this.userBalanceRepository = userBalanceRepository;
     }
@@ -55,6 +58,9 @@ public class PaymentService {
                 "Payment approved. userId={}, orderId={}, newBalance={}",
                 userId, orderId, userBalance.getBalance()
         );
-        paymentProducer.sendPaymentApproved(new PaymentApprovedEvent(userId, orderId));
+
+        paymentProducer.sendPaymentApproved(
+                new PaymentApprovedEvent(userId, orderId, totalCost)
+        );
     }
 }

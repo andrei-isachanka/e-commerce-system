@@ -1,5 +1,6 @@
 stages:
   - verify
+  - deploy
 
 default:
   image: maven:3.9-eclipse-temurin-17
@@ -39,3 +40,70 @@ verify-service:
     reports:
       junit:
         - "$SERVICE/target/surefire-reports/TEST-*.xml"
+
+deploy-minikube:
+  stage: deploy
+  inherit:
+    default: false
+    variables: false
+  tags:
+    - local-minikube
+  resource_group: ecommerce-minikube
+  environment:
+    name: minikube
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  script:
+    - |
+      $ErrorActionPreference = 'Stop'
+      $mk = 'D:\Tools\Minikube\minikube.exe'
+      $tag = $env:CI_COMMIT_SHA
+      $services = @('order-service', 'payment-service', 'inventory-service')
+
+      Set-Location -LiteralPath $env:CI_PROJECT_DIR
+
+      if (-not (Test-Path -LiteralPath $mk -PathType Leaf)) {
+        throw "Minikube not found: $mk"
+      }
+
+      & docker info --format '{{.ServerVersion}}'
+      if ($LASTEXITCODE -ne 0) { throw 'Docker is not accessible to the runner' }
+
+      & $mk kubectl -- -n ecommerce get deployments
+      if ($LASTEXITCODE -ne 0) { throw 'Minikube deployments are not accessible to the runner' }
+
+      $imagePattern = [regex]'(?m)^([ \t]*image:[ \t]*)[^\r\n]+'
+      $manifests = @{}
+
+      foreach ($svc in $services) {
+        $dockerfile = "$svc/Dockerfile"
+        $manifestPath = "k8s/$svc.yaml"
+        $image = "docker.io/library/${svc}:$tag"
+
+        if (-not (Test-Path -LiteralPath $dockerfile -PathType Leaf)) {
+          throw "Dockerfile not found: $dockerfile"
+        }
+
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw
+        if ($imagePattern.Matches($manifest).Count -ne 1) {
+          throw "Expected exactly one image field in $manifestPath"
+        }
+        $manifests[$svc] = $imagePattern.Replace($manifest, ('${1}' + $image))
+
+        & docker build --file $dockerfile --tag $image $svc
+        if ($LASTEXITCODE -ne 0) { throw "Docker build failed: $svc" }
+      }
+
+      foreach ($svc in $services) {
+        $image = "docker.io/library/${svc}:$tag"
+        & $mk image load $image --daemon
+        if ($LASTEXITCODE -ne 0) { throw "Minikube image load failed: $image" }
+      }
+
+      foreach ($svc in $services) {
+        $manifests[$svc] | & $mk kubectl -- -n ecommerce apply -f -
+        if ($LASTEXITCODE -ne 0) { throw "kubectl apply failed: $svc" }
+
+        & $mk kubectl -- -n ecommerce rollout status "deployment/$svc" --timeout=180s
+        if ($LASTEXITCODE -ne 0) { throw "Rollout failed: $svc" }
+      }

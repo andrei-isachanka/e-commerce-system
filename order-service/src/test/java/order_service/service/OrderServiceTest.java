@@ -58,11 +58,7 @@ class OrderServiceTest {
     @Test
     void createOrder_SavePendingOrderAndSendOrderCreatedEvent() {
         OrderDTO requestOrder = new OrderDTO(
-                10L,
-                null,
-                null,
-                null,
-                List.of(firstItem, secondItem)
+                10L, null, null, null, List.of(firstItem, secondItem)
         );
 
         when(orderRepository.save(any(Order.class)))
@@ -99,13 +95,7 @@ class OrderServiceTest {
 
     @Test
     void createOrder_CreateOrderWithoutItemsWhenItemsAreNull() {
-        OrderDTO requestOrder = new OrderDTO(
-                15L,
-                null,
-                null,
-                null,
-                null
-        );
+        OrderDTO requestOrder = new OrderDTO(15L, null, null, null, null);
 
         when(orderRepository.save(any(Order.class)))
                 .thenAnswer(invocation -> {
@@ -135,7 +125,6 @@ class OrderServiceTest {
 
         InventoryFailedEvent event = mock(InventoryFailedEvent.class);
         when(event.getOrder_id()).thenReturn(50L);
-
         when(orderRepository.findById(50L)).thenReturn(Optional.of(order));
 
         orderService.ProcessInventoryFailed(event);
@@ -150,7 +139,6 @@ class OrderServiceTest {
 
         PaymentFailedEvent event = mock(PaymentFailedEvent.class);
         when(event.getOrderId()).thenReturn(51L);
-
         when(orderRepository.findById(51L)).thenReturn(Optional.of(order));
 
         orderService.ProcessPaymentFailed(event);
@@ -160,18 +148,44 @@ class OrderServiceTest {
     }
 
     @Test
-    void processPaymentApproved_ChangeOrderStatusToApproved() {
+    void processPaymentApproved_SaveApprovedStatusAndTotalCost() {
         Order order = createOrder(52L, OrderStatus.PENDING);
+        order.setUserId(5L);
 
-        PaymentApprovedEvent event = mock(PaymentApprovedEvent.class);
-        when(event.getOrderId()).thenReturn(52L);
+        BigDecimal totalCost = new BigDecimal("120.00");
+        PaymentApprovedEvent event = new PaymentApprovedEvent(5L, 52L, totalCost);
 
         when(orderRepository.findById(52L)).thenReturn(Optional.of(order));
 
         orderService.ProcessPaymentApproved(event);
 
-        assertEquals(OrderStatus.APPROVED, order.getOrderStatus());
-        verify(orderRepository).save(order);
+        verify(orderRepository).save(orderCaptor.capture());
+        Order savedOrder = orderCaptor.getValue();
+
+        assertEquals(52L, savedOrder.getId());
+        assertEquals(OrderStatus.APPROVED, savedOrder.getOrderStatus());
+        assertEquals(totalCost, savedOrder.getTotalCost());
+    }
+
+    @Test
+    void processPaymentApproved_KeepExistingTotalCostWhenEventHasNoAmount() {
+        Order order = createOrder(53L, OrderStatus.APPROVED);
+        order.setUserId(5L);
+
+        BigDecimal existingTotalCost = new BigDecimal("120.00");
+        order.setTotalCost(existingTotalCost);
+
+        PaymentApprovedEvent event = new PaymentApprovedEvent(5L, 53L, null);
+
+        when(orderRepository.findById(53L)).thenReturn(Optional.of(order));
+
+        orderService.ProcessPaymentApproved(event);
+
+        verify(orderRepository).save(orderCaptor.capture());
+        Order savedOrder = orderCaptor.getValue();
+
+        assertEquals(OrderStatus.APPROVED, savedOrder.getOrderStatus());
+        assertEquals(existingTotalCost, savedOrder.getTotalCost());
     }
 
     @Test
@@ -221,11 +235,7 @@ class OrderServiceTest {
                 () -> orderService.getOrderDTOById(999L)
         );
 
-        assertEquals(
-                "order not found. order id: 999",
-                exception.getMessage()
-        );
-
+        assertEquals("order not found. order id: 999", exception.getMessage());
         verify(orderRepository, times(1)).findById(999L);
     }
 

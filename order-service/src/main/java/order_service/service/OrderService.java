@@ -7,7 +7,6 @@ import order_service.dto.PaymentApprovedEvent;
 import order_service.dto.PaymentFailedEvent;
 import order_service.enums.OrderStatus;
 import order_service.kafka.OrderProducer;
-import order_service.kafka.PaymentApprovedConsumer;
 import order_service.models.Order;
 import order_service.models.OrderItem;
 import order_service.repository.OrderRepository;
@@ -17,14 +16,14 @@ import java.util.List;
 
 @Service
 public class OrderService {
+
     private final OrderProducer orderProducer;
     private final OrderRepository orderRepository;
 
-    public OrderService(OrderRepository orderRepository, OrderProducer orderProducer){
+    public OrderService(OrderRepository orderRepository, OrderProducer orderProducer) {
         this.orderProducer = orderProducer;
         this.orderRepository = orderRepository;
     }
-
 
     @Transactional
     public OrderDTO createOrder(OrderDTO requestOrder) {
@@ -32,14 +31,16 @@ public class OrderService {
         order.setUserId(requestOrder.getUser_id());
         order.setOrderStatus(OrderStatus.PENDING);
 
-        if (requestOrder.getItems() != null){
-            List<OrderItem> items = requestOrder.getItems().stream().map(itemDTO -> {
-                OrderItem item = new OrderItem();
-                item.setItemId(itemDTO.getItem_id());
-                item.setQuantity(itemDTO.getQuantity());
-                item.setOrder(order);
-                return item;
-            }).toList();
+        if (requestOrder.getItems() != null) {
+            List<OrderItem> items = requestOrder.getItems().stream()
+                    .map(itemDTO -> {
+                        OrderItem item = new OrderItem();
+                        item.setItemId(itemDTO.getItem_id());
+                        item.setQuantity(itemDTO.getQuantity());
+                        item.setOrder(order);
+                        return item;
+                    })
+                    .toList();
 
             order.setItems(items);
         }
@@ -57,7 +58,6 @@ public class OrderService {
         Order order = getOrderById(event.getOrder_id());
 
         order.setOrderStatus(OrderStatus.CANCELLED);
-
         orderRepository.save(order);
     }
 
@@ -66,7 +66,6 @@ public class OrderService {
         Order order = getOrderById(event.getOrderId());
 
         order.setOrderStatus(OrderStatus.CANCELLED);
-
         orderRepository.save(order);
     }
 
@@ -74,18 +73,21 @@ public class OrderService {
     public void ProcessPaymentApproved(PaymentApprovedEvent event) {
         Order order = getOrderById(event.getOrderId());
 
-        order.setOrderStatus(OrderStatus.APPROVED);
+        if (event.getTotalCost() != null) {
+            order.setTotalCost(event.getTotalCost());
+        }
 
+        order.setOrderStatus(OrderStatus.APPROVED);
         orderRepository.save(order);
     }
 
-
-    private OrderDTO mapToDTO(Order order){
+    private OrderDTO mapToDTO(Order order) {
         List<OrderDTO.OrderItemDTO> items = order.getItems().stream()
                 .map(item -> new OrderDTO.OrderItemDTO(
                         item.getItemId(),
                         item.getQuantity()
-                )).toList();
+                ))
+                .toList();
 
         return new OrderDTO(
                 order.getUserId(),
@@ -97,7 +99,7 @@ public class OrderService {
     }
 
     @Transactional
-    public OrderDTO getOrderDTOById(Long orderId){
+    public OrderDTO getOrderDTOById(Long orderId) {
         Order order = orderRepository.findById(orderId).orElseThrow(
                 () -> new RuntimeException("order not found. order id: " + orderId)
         );
@@ -106,7 +108,7 @@ public class OrderService {
     }
 
     @Transactional
-    public Order getOrderById(Long orderId){
+    public Order getOrderById(Long orderId) {
         return orderRepository.findById(orderId).orElseThrow(
                 () -> new RuntimeException("order not found. order id: " + orderId)
         );

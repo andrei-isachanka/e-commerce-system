@@ -45,9 +45,7 @@ class PaymentServiceTest {
     @Test
     void processPayment_SendPaymentFailedWhenUserBalanceDoesNotExist() {
         InventoryReservedEvent event = new InventoryReservedEvent(
-                1L,
-                100L,
-                new BigDecimal("250.00")
+                1L, 100L, new BigDecimal("250.00")
         );
 
         when(userBalanceRepository.findByUserId(1L))
@@ -55,145 +53,92 @@ class PaymentServiceTest {
 
         paymentService.processPayment(event);
 
-        verify(paymentProducer).sendPaymentFailed(
-                paymentFailedCaptor.capture()
-        );
-
+        verify(paymentProducer).sendPaymentFailed(paymentFailedCaptor.capture());
         PaymentFailedEvent failedEvent = paymentFailedCaptor.getValue();
 
         assertEquals(1L, failedEvent.getUserId());
         assertEquals(100L, failedEvent.getOrderId());
 
         verify(userBalanceRepository, never()).save(any(UserBalance.class));
-        verify(paymentProducer, never()).sendPaymentApproved(
-                any(PaymentApprovedEvent.class)
-        );
+        verify(paymentProducer, never()).sendPaymentApproved(any(PaymentApprovedEvent.class));
     }
 
     @Test
     void processPayment_SendPaymentFailedWhenBalanceIsNotEnough() {
         InventoryReservedEvent event = new InventoryReservedEvent(
-                2L,
-                101L,
-                new BigDecimal("250.00")
+                2L, 101L, new BigDecimal("250.00")
         );
-
-        UserBalance userBalance = createUserBalance(
-                2L,
-                new BigDecimal("100.00")
-        );
+        UserBalance userBalance = createUserBalance(2L, new BigDecimal("100.00"));
 
         when(userBalanceRepository.findByUserId(2L))
                 .thenReturn(Optional.of(userBalance));
 
         paymentService.processPayment(event);
 
-        assertEquals(
-                new BigDecimal("100.00"),
-                userBalance.getBalance()
-        );
+        assertEquals(new BigDecimal("100.00"), userBalance.getBalance());
 
-        verify(paymentProducer).sendPaymentFailed(
-                paymentFailedCaptor.capture()
-        );
-
+        verify(paymentProducer).sendPaymentFailed(paymentFailedCaptor.capture());
         PaymentFailedEvent failedEvent = paymentFailedCaptor.getValue();
 
         assertEquals(2L, failedEvent.getUserId());
         assertEquals(101L, failedEvent.getOrderId());
 
         verify(userBalanceRepository, never()).save(any(UserBalance.class));
-        verify(paymentProducer, never()).sendPaymentApproved(
-                any(PaymentApprovedEvent.class)
-        );
+        verify(paymentProducer, never()).sendPaymentApproved(any(PaymentApprovedEvent.class));
     }
 
     @Test
     void processPayment_DeductBalanceSaveUserAndSendPaymentApproved() {
-        InventoryReservedEvent event = new InventoryReservedEvent(
-                3L,
-                102L,
-                new BigDecimal("250.00")
-        );
-
-        UserBalance userBalance = createUserBalance(
-                3L,
-                new BigDecimal("1000.00")
-        );
+        BigDecimal totalCost = new BigDecimal("250.00");
+        InventoryReservedEvent event = new InventoryReservedEvent(3L, 102L, totalCost);
+        UserBalance userBalance = createUserBalance(3L, new BigDecimal("1000.00"));
 
         when(userBalanceRepository.findByUserId(3L))
                 .thenReturn(Optional.of(userBalance));
 
         paymentService.processPayment(event);
 
-        assertEquals(
-                new BigDecimal("750.00"),
-                userBalance.getBalance()
-        );
-
+        assertEquals(new BigDecimal("750.00"), userBalance.getBalance());
         verify(userBalanceRepository).save(userBalance);
 
-        verify(paymentProducer).sendPaymentApproved(
-                paymentApprovedCaptor.capture()
-        );
-
+        verify(paymentProducer).sendPaymentApproved(paymentApprovedCaptor.capture());
         PaymentApprovedEvent approvedEvent = paymentApprovedCaptor.getValue();
 
         assertEquals(3L, approvedEvent.getUserId());
         assertEquals(102L, approvedEvent.getOrderId());
+        assertEquals(totalCost, approvedEvent.getTotalCost());
 
-        verify(paymentProducer, never()).sendPaymentFailed(
-                any(PaymentFailedEvent.class)
-        );
+        verify(paymentProducer, never()).sendPaymentFailed(any(PaymentFailedEvent.class));
     }
 
     @Test
     void processPayment_AllowPaymentWhenBalanceEqualsTotalCost() {
-        InventoryReservedEvent event = new InventoryReservedEvent(
-                4L,
-                103L,
-                new BigDecimal("500.00")
-        );
-
-        UserBalance userBalance = createUserBalance(
-                4L,
-                new BigDecimal("500.00")
-        );
+        BigDecimal totalCost = new BigDecimal("500.00");
+        InventoryReservedEvent event = new InventoryReservedEvent(4L, 103L, totalCost);
+        UserBalance userBalance = createUserBalance(4L, new BigDecimal("500.00"));
 
         when(userBalanceRepository.findByUserId(4L))
                 .thenReturn(Optional.of(userBalance));
 
         paymentService.processPayment(event);
 
-        assertEquals(
-                new BigDecimal("0.00"),
-                userBalance.getBalance()
-        );
-
+        assertEquals(new BigDecimal("0.00"), userBalance.getBalance());
         verify(userBalanceRepository).save(userBalance);
 
-        verify(paymentProducer).sendPaymentApproved(
-                paymentApprovedCaptor.capture()
-        );
-
+        verify(paymentProducer).sendPaymentApproved(paymentApprovedCaptor.capture());
         PaymentApprovedEvent approvedEvent = paymentApprovedCaptor.getValue();
 
         assertEquals(4L, approvedEvent.getUserId());
         assertEquals(103L, approvedEvent.getOrderId());
+        assertEquals(totalCost, approvedEvent.getTotalCost());
 
-        verify(paymentProducer, never()).sendPaymentFailed(
-                any(PaymentFailedEvent.class)
-        );
+        verify(paymentProducer, never()).sendPaymentFailed(any(PaymentFailedEvent.class));
     }
 
-    private UserBalance createUserBalance(
-            Long userId,
-            BigDecimal balance
-    ) {
+    private UserBalance createUserBalance(Long userId, BigDecimal balance) {
         UserBalance userBalance = new UserBalance();
         userBalance.setUserId(userId);
         userBalance.setBalance(balance);
-
         return userBalance;
     }
 }
